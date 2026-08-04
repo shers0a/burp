@@ -1,0 +1,25 @@
+# Render.com — plan free (0 $).
+#
+# ATENȚIE la planul free: nu se pot atașa discuri, iar containerul e distrus când
+# serviciul adoarme (după ~15 min fără trafic). Adică baza SQLite se pierde:
+# petrecerea, voturile și consumațiile dispar. Merge perfect pentru o seară în care
+# aplicația e folosită continuu, dar nu peste noapte.
+#
+# Ca să rămână datele: treci pe planul starter (7 $/lună) și decomentează secțiunea
+# `disk` de mai jos — sau folosește Fly.io (fly.toml), care are volum și pe alocarea mică.
+
+services:
+  - type: web
+    name: burp
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: BURP_DB_PATH
+        value: /data/burp.db
+    # disk:
+    #   name: burp-data
+    #   mountPath: /data
+    #   sizeGB: 1

@@ -1,0 +1,5 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Burp.Api/Burp.Api.csproj" />
+  </Folder>
+</Solution>

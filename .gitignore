@@ -1,0 +1,17 @@
+bin/
+obj/
+node_modules/
+dist/
+
+# Build-ul frontend-ului ajunge aici; se regenerează cu `npm run build`.
+src/Burp.Api/wwwroot/
+
+# Baza SQLite locală.
+*.db
+*.db-shm
+*.db-wal
+
+.vs/
+.vscode/
+.idea/
+.DS_Store
