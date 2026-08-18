@@ -1,13 +1,17 @@
 import { useState } from 'react'
 import { api } from '../api'
+import { THEME_ICON, THEME_LABEL } from '../theme'
+import type { Theme } from '../theme'
 
 interface Props {
   /** Codul din URL, dacă cineva a intrat pe un link de invitație. */
   initialCode?: string
   onReady: (code: string, participantId: string, name: string) => void
+  theme: Theme
+  onCycleTheme: () => void
 }
 
-export function Home({ initialCode, onReady }: Props) {
+export function Home({ initialCode, onReady, theme, onCycleTheme }: Props) {
   const [mode, setMode] = useState<'join' | 'create'>(initialCode ? 'join' : 'join')
   const [code, setCode] = useState(initialCode ?? '')
   const [name, setName] = useState('')
@@ -44,6 +48,14 @@ export function Home({ initialCode, onReady }: Props) {
   return (
     <div className="app">
       <div className="screen">
+        <div className="row spread" style={{ paddingTop: 10 }}>
+          <span />
+          <button className="icon-btn" onClick={onCycleTheme} aria-label={THEME_LABEL[theme]}
+            title={THEME_LABEL[theme]}>
+            {THEME_ICON[theme]}
+          </button>
+        </div>
+
         <div className="hero">
           <div className="logo">🍻</div>
           <h1>Burp</h1>

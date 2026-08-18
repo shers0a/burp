@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import { clearIdentity, loadIdentity, saveIdentity } from './api'
 import { Home } from './components/Home'
 import { PartyView } from './components/PartyView'
+import { applyTheme, loadTheme, nextTheme } from './theme'
+import type { Theme } from './theme'
 import type { Identity } from './types'
 
 /** Codul dintr-un link de invitație: /p/ABC12 */
@@ -18,6 +20,10 @@ export default function App() {
     if (stored && linkCode && stored.partyCode !== linkCode) return null
     return stored
   })
+
+  const [theme, setTheme] = useState<Theme>(loadTheme)
+  useEffect(() => { applyTheme(theme) }, [theme])
+  const cycleTheme = useCallback(() => setTheme(t => nextTheme(t)), [])
 
   // URL-ul urmează petrecerea curentă, ca butonul „înapoi” și share-ul să aibă sens.
   useEffect(() => {
@@ -37,6 +43,6 @@ export default function App() {
   }, [])
 
   return identity
-    ? <PartyView identity={identity} onLeave={leave} />
-    : <Home initialCode={codeFromUrl()} onReady={enter} />
+    ? <PartyView identity={identity} onLeave={leave} theme={theme} onCycleTheme={cycleTheme} />
+    : <Home initialCode={codeFromUrl()} onReady={enter} theme={theme} onCycleTheme={cycleTheme} />
 }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { HubConnectionBuilder, HubConnectionState, LogLevel } from '@microsoft/signalr'
 import { api } from './api'
+import type { Scope } from './api'
 import type { Leaderboard, LogEntry, Party, Ranking } from './types'
 
 type ConnectionState = 'connecting' | 'live' | 'offline'
@@ -10,7 +11,9 @@ type ConnectionState = 'connecting' | 'live' | 'offline'
  * anunțată de SignalR. Dacă websocket-ul pică (net prost la munte), trecem pe polling la
  * 10s ca aplicația să rămână utilizabilă, și revenim pe push când conexiunea se întoarce.
  */
-export function useLiveParty(code: string | null) {
+export function useLiveParty(code: string | null, scope?: Scope) {
+  // Obiectul scope se reconstruiește la fiecare render; cheia asta e ce ne interesează.
+  const scopeKey = `${scope?.allTime ? 'all' : ''}|${scope?.sessionId ?? ''}`
   const [party, setParty] = useState<Party | null>(null)
   const [ranking, setRanking] = useState<Ranking | null>(null)
   const [leaderboard, setLeaderboard] = useState<Leaderboard | null>(null)
@@ -36,12 +39,16 @@ export function useLiveParty(code: string | null) {
 
   const refreshConsumption = useCallback(async () => {
     if (!code) return
+    const [allTime, sessionId] = scopeKey.split('|')
     try {
-      const [lb, l] = await Promise.all([api.getLeaderboard(code), api.getLogs(code)])
+      const [lb, l] = await Promise.all([
+        api.getLeaderboard(code, { allTime: allTime === 'all', sessionId: sessionId || null }),
+        api.getLogs(code),
+      ])
       setLeaderboard(lb)
       setLogs(l)
     } catch { /* reîncercăm la următorul refresh */ }
-  }, [code])
+  }, [code, scopeKey])
 
   const refreshAll = useCallback(async () => {
     await Promise.all([refreshParty(), refreshRanking(), refreshConsumption()])
@@ -109,6 +116,14 @@ export function useLiveParty(code: string | null) {
     const id = setInterval(() => { refreshAll() }, 10_000)
     return () => clearInterval(id)
   }, [code, connection, refreshAll])
+
+  // Alcoolul din sânge scade de la sine, fără ca nimeni să apese nimic — deci pentru
+  // clasamentul „acum” nu există eveniment de așteptat. Îl reîmprospătăm pe ceas.
+  useEffect(() => {
+    if (!code) return
+    const id = setInterval(() => { refreshConsumption() }, 60_000)
+    return () => clearInterval(id)
+  }, [code, refreshConsumption])
 
   return {
     party, ranking, leaderboard, logs,

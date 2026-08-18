@@ -27,6 +27,7 @@ public static class PartyEndpoints
                 Name = name,
                 Code = await GenerateUniqueCodeAsync(db, ct),
                 GuaranteedPicks = Math.Clamp(req.GuaranteedPicks ?? 3, 1, 20),
+                EliminationGramsPerHour = ClampElimination(req.EliminationGramsPerHour),
             };
             party.Drinks.AddRange(DrinkCatalog.Defaults(party.Id));
 
@@ -52,6 +53,8 @@ public static class PartyEndpoints
 
             if (!string.IsNullOrWhiteSpace(req.Name)) party.Name = req.Name.Trim();
             if (req.GuaranteedPicks is int picks) party.GuaranteedPicks = Math.Clamp(picks, 1, 20);
+            if (req.EliminationGramsPerHour is not null)
+                party.EliminationGramsPerHour = ClampElimination(req.EliminationGramsPerHour);
 
             await db.SaveChangesAsync(ct);
             await hub.BroadcastAsync(party.Code, BurpEvents.PartyChanged);
@@ -264,10 +267,15 @@ public static class PartyEndpoints
             var drink = await db.Drinks.FirstOrDefaultAsync(d => d.Id == req.DrinkId && d.PartyId == party.Id, ct);
             if (drink is null) return Results.NotFound(new { error = "Băutură necunoscută." });
 
+            // Prima consumație a teambuilding-ului deschide singură prima seară — nimeni nu
+            // trebuie să-și amintească să apese „începe seara” înainte să bea.
+            var session = await EnsureOpenSessionAsync(db, party, ct);
+
             var log = new DrinkLog
             {
                 ParticipantId = participant.Id,
                 DrinkId = drink.Id,
+                SessionId = session.Id,
                 Servings = Math.Clamp(req.Servings ?? 1, 1, 50),
                 // Snapshot: dacă cineva schimbă ABV-ul în catalog mâine, ce s-a băut azi rămâne corect.
                 ServingMl = Math.Clamp(req.ServingMl ?? drink.DefaultServingMl, 1, 5000),
@@ -301,15 +309,133 @@ public static class PartyEndpoints
         });
 
         api.MapGet("/parties/{code}/leaderboard", async (
+            string code, BurpDbContext db, RankingService ranking,
+            [FromQuery] Guid? sessionId, [FromQuery] bool? allTime, CancellationToken ct) =>
+        {
+            var party = await FindPartyAsync(db, code, ct);
+            if (party is null) return Results.NotFound();
+            return Results.Ok(await ranking.GetLeaderboardAsync(party.Id, sessionId, allTime ?? false, ct));
+        });
+
+        // Profilul e public în interiorul petrecerii: oricine are codul îl vede pe al oricui.
+        api.MapGet("/parties/{code}/participants/{participantId:guid}/profile", async (
+            string code, Guid participantId, BurpDbContext db, RankingService ranking,
+            [FromQuery] Guid? sessionId, [FromQuery] bool? allTime, CancellationToken ct) =>
+        {
+            var party = await FindPartyAsync(db, code, ct);
+            if (party is null) return Results.NotFound();
+
+            var profile = await ranking.GetProfileAsync(
+                party.Id, participantId, sessionId, allTime ?? false, ct);
+            return profile is null
+                ? Results.NotFound(new { error = "Participantul nu e în petrecerea asta." })
+                : Results.Ok(profile);
+        });
+
+        api.MapGet("/parties/{code}/retrospective", async (
             string code, BurpDbContext db, RankingService ranking, CancellationToken ct) =>
         {
             var party = await FindPartyAsync(db, code, ct);
             if (party is null) return Results.NotFound();
-            return Results.Ok(await ranking.GetLeaderboardAsync(party.Id, ct));
+            return Results.Ok(await ranking.GetRetrospectiveAsync(party.Id, ct));
+        });
+
+        // ---------- seri ----------
+
+        api.MapPost("/parties/{code}/sessions", async (
+            string code, StartSessionRequest? req, BurpDbContext db,
+            IHubContext<BurpHub> hub, CancellationToken ct) =>
+        {
+            var party = await FindPartyAsync(db, code, ct, tracked: true);
+            if (party is null) return Results.NotFound();
+
+            // O petrecere are cel mult o seară deschisă: pornirea uneia noi o închide pe cea veche.
+            var now = DateTimeOffset.UtcNow;
+            var open = await db.Sessions
+                .Where(s => s.PartyId == party.Id && s.EndedAt == null)
+                .ToListAsync(ct);
+            foreach (var s in open) s.EndedAt = now;
+
+            var count = await db.Sessions.CountAsync(s => s.PartyId == party.Id, ct);
+            var session = new Session
+            {
+                PartyId = party.Id,
+                Name = string.IsNullOrWhiteSpace(req?.Name) ? $"Seara {count + 1}" : req.Name.Trim(),
+                StartedAt = now,
+            };
+            db.Sessions.Add(session);
+
+            await db.SaveChangesAsync(ct);
+            await hub.BroadcastAsync(party.Code, BurpEvents.PartyChanged);
+            await hub.BroadcastAsync(party.Code, BurpEvents.LogsChanged);
+            return Results.Ok(ToDto(session, 0));
+        });
+
+        api.MapPost("/parties/{code}/sessions/{sessionId:guid}/close", async (
+            string code, Guid sessionId, BurpDbContext db,
+            IHubContext<BurpHub> hub, CancellationToken ct) =>
+        {
+            var party = await FindPartyAsync(db, code, ct);
+            if (party is null) return Results.NotFound();
+
+            var session = await db.Sessions
+                .FirstOrDefaultAsync(s => s.Id == sessionId && s.PartyId == party.Id, ct);
+            if (session is null) return Results.NotFound(new { error = "Seara nu există." });
+
+            // Închiderea îngheață rezultatul: de aici încolo seara se evaluează la ora asta.
+            session.EndedAt ??= DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync(ct);
+            await hub.BroadcastAsync(party.Code, BurpEvents.PartyChanged);
+            await hub.BroadcastAsync(party.Code, BurpEvents.LogsChanged);
+
+            var logCount = await db.DrinkLogs.CountAsync(l => l.SessionId == session.Id, ct);
+            return Results.Ok(ToDto(session, logCount));
+        });
+
+        api.MapPatch("/parties/{code}/sessions/{sessionId:guid}", async (
+            string code, Guid sessionId, RenameSessionRequest req, BurpDbContext db,
+            IHubContext<BurpHub> hub, CancellationToken ct) =>
+        {
+            var party = await FindPartyAsync(db, code, ct);
+            if (party is null) return Results.NotFound();
+
+            var session = await db.Sessions
+                .FirstOrDefaultAsync(s => s.Id == sessionId && s.PartyId == party.Id, ct);
+            if (session is null) return Results.NotFound();
+
+            if (!string.IsNullOrWhiteSpace(req.Name)) session.Name = req.Name.Trim()[..Math.Min(60, req.Name.Trim().Length)];
+            await db.SaveChangesAsync(ct);
+            await hub.BroadcastAsync(party.Code, BurpEvents.PartyChanged);
+
+            var logCount = await db.DrinkLogs.CountAsync(l => l.SessionId == session.Id, ct);
+            return Results.Ok(ToDto(session, logCount));
         });
     }
 
+    /// <summary>Seara deschisă a petrecerii; o creează dacă nu există niciuna.</summary>
+    private static async Task<Session> EnsureOpenSessionAsync(
+        BurpDbContext db, Party party, CancellationToken ct)
+    {
+        var open = await db.Sessions
+            .FirstOrDefaultAsync(s => s.PartyId == party.Id && s.EndedAt == null, ct);
+        if (open is not null) return open;
+
+        var count = await db.Sessions.CountAsync(s => s.PartyId == party.Id, ct);
+        var session = new Session { PartyId = party.Id, Name = $"Seara {count + 1}" };
+        db.Sessions.Add(session);
+        return session;
+    }
+
+    private static SessionDto ToDto(Session s, int logCount) =>
+        new(s.Id, s.Name, s.StartedAt, s.EndedAt, s.EndedAt is null, logCount);
+
     // ---------- helperi ----------
+
+    /// <summary>Între 3 și 15 g/h — dincolo de asta nu mai e ficat, e literatură.</summary>
+    private static double ClampElimination(double? value) =>
+        value is null or <= 0
+            ? AlcoholModel.DefaultEliminationGramsPerHour
+            : Math.Clamp(value.Value, 3.0, 15.0);
 
     private static Task<Party?> FindPartyAsync(
         BurpDbContext db, string code, CancellationToken ct, bool tracked = false)
@@ -329,9 +455,19 @@ public static class PartyEndpoints
             .Select(p => new ParticipantDto(p.Id, p.Name, p.JoinedAt, p.Ballot.Any()))
             .ToListAsync(ct);
 
+        var sessions = await db.Sessions.AsNoTracking()
+            .Where(s => s.PartyId == partyId)
+            .OrderByDescending(s => s.StartedAt)
+            .Select(s => new SessionDto(
+                s.Id, s.Name, s.StartedAt, s.EndedAt, s.EndedAt == null,
+                s.Logs.Count))
+            .ToListAsync(ct);
+
         return new PartyDto(
-            party.Id, party.Code, party.Name, party.GuaranteedPicks, party.CreatedAt,
-            participants, await LoadDrinksAsync(db, partyId, ct));
+            party.Id, party.Code, party.Name, party.GuaranteedPicks,
+            party.EliminationGramsPerHour, party.CreatedAt,
+            participants, await LoadDrinksAsync(db, partyId, ct),
+            sessions.FirstOrDefault(s => s.IsOpen), sessions);
     }
 
     private static Task<List<DrinkDto>> LoadDrinksAsync(BurpDbContext db, Guid partyId, CancellationToken ct) =>

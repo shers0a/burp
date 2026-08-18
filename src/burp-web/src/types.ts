@@ -50,9 +50,14 @@ export interface Party {
   code: string
   name: string
   guaranteedPicks: number
+  /** Cu ce debit presupunem că ficatul arde alcoolul, g/h. Uniform pentru toată petrecerea. */
+  eliminationGramsPerHour: number
   createdAt: string
   participants: Participant[]
   drinks: Drink[]
+  /** Seara în desfășurare. null dacă nu s-a băut încă nimic. */
+  activeSession: Session | null
+  sessions: Session[]
 }
 
 export interface RankingRow {
@@ -97,15 +102,124 @@ export interface LeaderboardRow {
   totalDrinks: number
   countByCategory: Partial<Record<DrinkCategory, number>>
   totalMl: number
+  /** Cât a băut, cumulat, de la începutul petrecerii. */
   alcoholGrams: number
   standardUnits: number
   lastDrinkAt: string | null
+  /** Cât are în sânge chiar acum, după absorbție și metabolizare. */
+  currentAlcoholGrams: number
+  /** Băut, dar încă în stomac — urmează să lovească. */
+  pendingAlcoholGrams: number
+  peakAlcoholGrams: number
+  peakAt: string | null
+  exposureGramHours: number
+  paceGramsPerHour: number
+  minutesToSober: number | null
+  /** Câte băuturi diferite a încercat. */
+  distinctDrinks: number
+  /** Cât a băut raportat la cât l-a lovit — „ține la băutură”. */
+  staminaRatio: number
+  /** Fiecare categorie, 0..1 față de liderul ei. Cheile din CATEGORY_IDS. */
+  indices: Record<string, number>
+  /** Media geometrică ponderată a indicilor, 0..100. */
+  score: number
+}
+
+export interface Session {
+  id: string
+  name: string
+  startedAt: string
+  endedAt: string | null
+  isOpen: boolean
+  logCount: number
 }
 
 export interface Leaderboard {
   rows: LeaderboardRow[]
   partyAlcoholGrams: number
   partyTotalDrinks: number
+  partyCurrentAlcoholGrams: number
+  eliminationGramsPerHour: number
+  /** Pentru ce moment s-au calculat cifrele din corp — se învechesc singure. */
+  asOf: string
+  /** Seara afișată. null = pe tot teambuilding-ul. */
+  session: Session | null
+  sessions: Session[]
+}
+
+export interface CategoryWinner {
+  category: string
+  participantId: string
+  name: string
+  value: number
+  sessionName: string | null
+}
+
+export interface SessionStanding {
+  participantId: string
+  name: string
+  position: number
+  score: number
+  alcoholGrams: number
+  totalDrinks: number
+}
+
+export interface SessionResult {
+  session: Session
+  standings: SessionStanding[]
+  winners: CategoryWinner[]
+}
+
+export interface RetrospectiveRow {
+  participantId: string
+  name: string
+  totalPoints: number
+  sessionsAttended: number
+  bestSessionScore: number
+  categoryWins: number
+  alcoholGrams: number
+  totalDrinks: number
+  scoreBySession: Record<string, number>
+}
+
+export interface Retrospective {
+  sessions: SessionResult[]
+  rows: RetrospectiveRow[]
+  overallWinners: CategoryWinner[]
+  partyAlcoholGrams: number
+  partyTotalDrinks: number
+}
+
+export interface ProfileDrinkRow {
+  drinkId: string
+  name: string
+  category: DrinkCategory
+  servings: number
+  alcoholGrams: number
+}
+
+/** Un punct de pe curba alcoolemiei. */
+export interface AlcoholSample {
+  at: string
+  grams: number
+}
+
+export interface ParticipantProfile {
+  participantId: string
+  name: string
+  joinedAt: string
+  stats: LeaderboardRow
+  participantCount: number
+  rankByTotal: number
+  rankByCurrent: number
+  rankByScore: number
+  firstDrinkAt: string | null
+  eliminationGramsPerHour: number
+  asOf: string
+  favourites: ProfileDrinkRow[]
+  curve: AlcoholSample[]
+  recentLogs: LogEntry[]
+  ballotTop: string[]
 }
 
 /** Cine sunt eu, în ce petrecere — ținut în localStorage ca să nu reintru la fiecare refresh. */

@@ -23,8 +23,36 @@ public class Party
     /// <summary>Câte băuturi se cumpără sigur din topul final. Implicit 3.</summary>
     public int GuaranteedPicks { get; set; } = 3;
 
+    /// <summary>
+    /// Cu ce debit presupunem că ficatul arde alcoolul, g/h. Uniform pentru toți din
+    /// petrecere, ca diferențele din clasament să vină din băut, nu din greutate.
+    /// </summary>
+    public double EliminationGramsPerHour { get; set; } = Services.AlcoholModel.DefaultEliminationGramsPerHour;
+
     public List<Participant> Participants { get; set; } = [];
     public List<Drink> Drinks { get; set; } = [];
+    public List<Session> Sessions { get; set; } = [];
+}
+
+/// <summary>
+/// O seară din teambuilding. Clasamentele se calculează pe seara curentă, altfel „cine e
+/// cel mai făcut acum” n-ar avea niciodată un câștigător: dimineața s-au trezit toți și
+/// cifrele ajung la zero. La închiderea serii scorul rămâne înghețat, iar retrospectiva
+/// adună serile.
+/// </summary>
+public class Session
+{
+    public Guid Id { get; set; } = Guid.NewGuid();
+    public Guid PartyId { get; set; }
+    public Party? Party { get; set; }
+
+    public string Name { get; set; } = "";
+    public DateTimeOffset StartedAt { get; set; } = DateTimeOffset.UtcNow;
+
+    /// <summary>null = seara e în desfășurare. O petrecere are cel mult una deschisă.</summary>
+    public DateTimeOffset? EndedAt { get; set; }
+
+    public List<DrinkLog> Logs { get; set; } = [];
 }
 
 public class Participant
@@ -82,6 +110,10 @@ public class DrinkLog
 
     public Guid DrinkId { get; set; }
     public Drink? Drink { get; set; }
+
+    /// <summary>În ce seară s-a băut. Consumațiile dinainte de a exista serile n-au niciuna.</summary>
+    public Guid? SessionId { get; set; }
+    public Session? Session { get; set; }
 
     /// <summary>Câte porții s-au băut deodată (de obicei 1).</summary>
     public int Servings { get; set; } = 1;

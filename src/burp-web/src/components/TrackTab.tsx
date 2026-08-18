@@ -9,10 +9,11 @@ interface Props {
   logs: LogEntry[]
   onLogged: () => void
   onToast: (message: string) => void
+  onOpenProfile: (participantId: string) => void
 }
 
 /** Un pahar = un tap. Ce am băut eu se poate șterge dacă am dat greșit. */
-export function TrackTab({ identity, party, logs, onLogged, onToast }: Props) {
+export function TrackTab({ identity, party, logs, onLogged, onToast, onOpenProfile }: Props) {
   const [busyId, setBusyId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [customFor, setCustomFor] = useState<Drink | null>(null)
@@ -172,7 +173,11 @@ export function TrackTab({ identity, party, logs, onLogged, onToast }: Props) {
         ) : (
           <div className="list">
             {logs.slice(0, 15).map(l => (
-              <div key={l.id} className="item">
+              <button
+                key={l.id}
+                className="item tappable"
+                onClick={() => onOpenProfile(l.participantId)}
+              >
                 <div className="grow">
                   <div className="name">
                     <strong>{l.participantName}</strong> — {CATEGORY_EMOJI[l.category]} {l.drinkName}
@@ -183,7 +188,8 @@ export function TrackTab({ identity, party, logs, onLogged, onToast }: Props) {
                     {' · '}{l.alcoholGrams.toFixed(1)} g
                   </div>
                 </div>
-              </div>
+                <span className="chev">›</span>
+              </button>
             ))}
           </div>
         )}

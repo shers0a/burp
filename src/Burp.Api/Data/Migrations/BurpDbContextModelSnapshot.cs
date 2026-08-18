@@ -103,6 +103,9 @@ namespace Burp.Api.Data.Migrations
                     b.Property<int>("Servings")
                         .HasColumnType("INTEGER");
 
+                    b.Property<Guid?>("SessionId")
+                        .HasColumnType("TEXT");
+
                     b.HasKey("Id");
 
                     b.HasIndex("DrinkId");
@@ -110,6 +113,8 @@ namespace Burp.Api.Data.Migrations
                     b.HasIndex("LoggedAt");
 
                     b.HasIndex("ParticipantId");
+
+                    b.HasIndex("SessionId");
 
                     b.ToTable("DrinkLogs");
                 });
@@ -153,6 +158,9 @@ namespace Burp.Api.Data.Migrations
                     b.Property<long>("CreatedAt")
                         .HasColumnType("INTEGER");
 
+                    b.Property<double>("EliminationGramsPerHour")
+                        .HasColumnType("REAL");
+
                     b.Property<int>("GuaranteedPicks")
                         .HasColumnType("INTEGER");
 
@@ -167,6 +175,33 @@ namespace Burp.Api.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("Parties");
+                });
+
+            modelBuilder.Entity("Burp.Api.Models.Session", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("EndedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("PartyId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("StartedAt")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PartyId", "StartedAt");
+
+                    b.ToTable("Sessions");
                 });
 
             modelBuilder.Entity("Burp.Api.Models.BallotEntry", b =>
@@ -213,15 +248,33 @@ namespace Burp.Api.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("Burp.Api.Models.Session", "Session")
+                        .WithMany("Logs")
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.Navigation("Drink");
 
                     b.Navigation("Participant");
+
+                    b.Navigation("Session");
                 });
 
             modelBuilder.Entity("Burp.Api.Models.Participant", b =>
                 {
                     b.HasOne("Burp.Api.Models.Party", "Party")
                         .WithMany("Participants")
+                        .HasForeignKey("PartyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Party");
+                });
+
+            modelBuilder.Entity("Burp.Api.Models.Session", b =>
+                {
+                    b.HasOne("Burp.Api.Models.Party", "Party")
+                        .WithMany("Sessions")
                         .HasForeignKey("PartyId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
@@ -241,6 +294,13 @@ namespace Burp.Api.Data.Migrations
                     b.Navigation("Drinks");
 
                     b.Navigation("Participants");
+
+                    b.Navigation("Sessions");
+                });
+
+            modelBuilder.Entity("Burp.Api.Models.Session", b =>
+                {
+                    b.Navigation("Logs");
                 });
 #pragma warning restore 612, 618
         }

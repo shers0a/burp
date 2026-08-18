@@ -1,6 +1,21 @@
 import type {
-  DrinkCategory, Drink, Identity, Leaderboard, LogEntry, Party, Ranking,
+  DrinkCategory, Drink, Identity, Leaderboard, LogEntry,
+  ParticipantProfile, Party, Ranking, Retrospective, Session,
 } from './types'
+
+/** Clasamentele se calculează pe o seară; null înseamnă „seara în desfășurare”. */
+export interface Scope {
+  sessionId?: string | null
+  allTime?: boolean
+}
+
+function scopeQuery(scope?: Scope): string {
+  const params = new URLSearchParams()
+  if (scope?.allTime) params.set('allTime', 'true')
+  else if (scope?.sessionId) params.set('sessionId', scope.sessionId)
+  const q = params.toString()
+  return q ? `?${q}` : ''
+}
 
 class ApiError extends Error {
   readonly status: number
@@ -42,6 +57,9 @@ export const api = {
   setGuaranteedPicks: (code: string, guaranteedPicks: number) =>
     request<Party>('PATCH', `/parties/${code}`, { name: null, guaranteedPicks }),
 
+  setEliminationRate: (code: string, eliminationGramsPerHour: number) =>
+    request<Party>('PATCH', `/parties/${code}`, { name: null, eliminationGramsPerHour }),
+
   join: (code: string, name: string) =>
     request<{ id: string; name: string }>('POST', `/parties/${code}/join`, { name }),
 
@@ -73,7 +91,24 @@ export const api = {
   deleteLog: (code: string, id: string) =>
     request<void>('DELETE', `/parties/${code}/logs/${id}`),
 
-  getLeaderboard: (code: string) => request<Leaderboard>('GET', `/parties/${code}/leaderboard`),
+  getLeaderboard: (code: string, scope?: Scope) =>
+    request<Leaderboard>('GET', `/parties/${code}/leaderboard${scopeQuery(scope)}`),
+
+  getProfile: (code: string, participantId: string, scope?: Scope) =>
+    request<ParticipantProfile>(
+      'GET', `/parties/${code}/participants/${participantId}/profile${scopeQuery(scope)}`),
+
+  getRetrospective: (code: string) =>
+    request<Retrospective>('GET', `/parties/${code}/retrospective`),
+
+  startSession: (code: string, name?: string) =>
+    request<Session>('POST', `/parties/${code}/sessions`, { name: name ?? null }),
+
+  closeSession: (code: string, sessionId: string) =>
+    request<Session>('POST', `/parties/${code}/sessions/${sessionId}/close`),
+
+  renameSession: (code: string, sessionId: string, name: string) =>
+    request<Session>('PATCH', `/parties/${code}/sessions/${sessionId}`, { name }),
 }
 
 // ---- identitate locală ----

@@ -11,6 +11,7 @@ public class BurpDbContext(DbContextOptions<BurpDbContext> options) : DbContext(
     public DbSet<Drink> Drinks => Set<Drink>();
     public DbSet<BallotEntry> BallotEntries => Set<BallotEntry>();
     public DbSet<DrinkLog> DrinkLogs => Set<DrinkLog>();
+    public DbSet<Session> Sessions => Set<Session>();
 
     /// <summary>
     /// SQLite refuză ORDER BY pe DateTimeOffset (offset-ul strică sortarea lexicală a textului).
@@ -58,13 +59,25 @@ public class BurpDbContext(DbContextOptions<BurpDbContext> options) : DbContext(
             e.HasIndex(x => new { x.ParticipantId, x.DrinkId }).IsUnique();
         });
 
+        b.Entity<Session>(e =>
+        {
+            e.Property(s => s.Name).HasMaxLength(60);
+            e.HasOne(s => s.Party).WithMany(p => p.Sessions)
+                .HasForeignKey(s => s.PartyId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(s => new { s.PartyId, s.StartedAt });
+        });
+
         b.Entity<DrinkLog>(e =>
         {
             e.HasOne(x => x.Participant).WithMany(p => p.Logs)
                 .HasForeignKey(x => x.ParticipantId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(x => x.Drink).WithMany()
                 .HasForeignKey(x => x.DrinkId).OnDelete(DeleteBehavior.Cascade);
+            // Ștergerea unei seri nu trebuie să șteargă consumațiile: rămân, fără seară.
+            e.HasOne(x => x.Session).WithMany(s => s.Logs)
+                .HasForeignKey(x => x.SessionId).OnDelete(DeleteBehavior.SetNull);
             e.HasIndex(x => x.LoggedAt);
+            e.HasIndex(x => x.SessionId);
         });
 
         // La final, ca să prindă și proprietățile adăugate de configurările de mai sus.
